@@ -44,6 +44,11 @@ type Server struct {
 	// matches the request's Host header.
 	CheckOrigin func(r *http.Request) bool
 
+	// MaxSessions is the maximum number of concurrent WebTransport sessions allowed.
+	// This sets the SETTINGS_WT_MAX_SESSIONS HTTP/3 setting.
+	// Defaults to 10 if not set.
+	MaxSessions uint64
+
 	ctx       context.Context // is closed when Close is called
 	ctxCancel context.CancelFunc
 	refCount  sync.WaitGroup
@@ -79,9 +84,16 @@ func (s *Server) init() error {
 
 	// configure the http3.Server
 	if s.H3.AdditionalSettings == nil {
-		s.H3.AdditionalSettings = make(map[uint64]uint64, 1)
+		s.H3.AdditionalSettings = make(map[uint64]uint64, 2)
 	}
 	s.H3.AdditionalSettings[settingsEnableWebtransport] = 1
+
+	// Set MaxSessions with a default value if not configured
+	maxSessions := s.MaxSessions
+	if maxSessions == 0 {
+		maxSessions = 10 // Default to 10 concurrent sessions
+	}
+	s.H3.AdditionalSettings[settingsMaxSessions] = maxSessions
 	s.H3.EnableDatagrams = true
 	if s.H3.StreamHijacker != nil {
 		return errors.New("StreamHijacker already set")
