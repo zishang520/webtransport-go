@@ -61,6 +61,12 @@ func (s *Server) initialize() error {
 	return s.initErr
 }
 
+// Initialize allows external callers to initialize the server without calling ListenAndServe.
+// This is useful when using a custom http3.Server setup alongside the WebTransport server.
+func (s *Server) Initialize() error {
+	return s.initialize()
+}
+
 func (s *Server) timeout() time.Duration {
 	timeout := s.ReorderingTimeout
 	if timeout == 0 {
@@ -168,8 +174,11 @@ func (s *Server) Upgrade(w http.ResponseWriter, r *http.Request) (*Session, erro
 	if r.Proto != protocolHeader {
 		return nil, fmt.Errorf("unexpected protocol: %s", r.Proto)
 	}
-	if v, ok := r.Header[webTransportDraftOfferHeaderKey]; !ok || len(v) != 1 || v[0] != "1" {
-		return nil, fmt.Errorf("missing or invalid %s header", webTransportDraftOfferHeaderKey)
+	// Check for draft-02 header (optional for backwards compatibility)
+	// Modern RFC clients don't send this header - they just use :protocol pseudo-header
+	isDraft02Client := false
+	if v, ok := r.Header[webTransportDraftOfferHeaderKey]; ok && len(v) == 1 && v[0] == "1" {
+		isDraft02Client = true
 	}
 	if !s.CheckOrigin(r) {
 		return nil, errors.New("webtransport: request origin not allowed")
@@ -189,7 +198,10 @@ func (s *Server) Upgrade(w http.ResponseWriter, r *http.Request) (*Session, erro
 		return nil, errors.New("webtransport: missing datagram support")
 	}
 
-	w.Header().Add(webTransportDraftHeaderKey, webTransportDraftHeaderValue)
+	// Only send draft-02 response header if client sent draft-02 request header
+	if isDraft02Client {
+		w.Header().Add(webTransportDraftHeaderKey, webTransportDraftHeaderValue)
+	}
 	w.WriteHeader(http.StatusOK)
 	w.(http.Flusher).Flush()
 
